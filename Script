@@ -388,7 +388,8 @@ Icons=l,
 Signals={},
 Objects={},
 LocalizationObjects={},
-FontObjects={},
+FontObjects=setmetatable({},{__mode="v"}),
+_IconCache={},
 Language=string.match(g.SystemLocaleId,"^[a-z]+"),
 Request=http_request or(syn and syn.request)or request,
 DefaultProperties={
@@ -482,6 +483,18 @@ Shapes={Square=
 
 function p.Init(r)
 m=r
+end
+
+-- OPT: frame-budget yield so building hundreds of elements never freezes the client
+function p.BudgetYield()
+if not coroutine.isyieldable()then return end
+local t=os.clock()
+local s=p._yieldStart
+if not s or t-s>1 then p._yieldStart=t return end
+if t-s>0.012 then
+task.wait()
+p._yieldStart=os.clock()
+end
 end
 
 function p.AddSignal(r,u)
@@ -829,10 +842,17 @@ p.UpdateLang()
 end
 
 function p.Icon(r,u)
-return l.Icon2(r,nil,u~=false)
+local k=tostring(r)..(u~=false and"|1"or"|0")
+local c=p._IconCache[k]
+if c==nil then
+c=l.Icon2(r,nil,u~=false)or false
+p._IconCache[k]=c
+end
+return c or nil
 end
 
 function p.AddIcons(r,u)
+p._IconCache={}
 return l.AddIcons(r,u)
 end
 
@@ -967,15 +987,37 @@ if not x or typeof(x)~="table"then
 x={v}
 end
 
+local tg,rsc
+local function stepDrag(dt)
+if not tg then
+if rsc then rsc:Disconnect()rsc=nil end
+return
+end
+local cur=v.Position
+local k=1-math.exp(-dt*32)
+local nx=cur.X.Offset+(tg.X.Offset-cur.X.Offset)*k
+local ny=cur.Y.Offset+(tg.Y.Offset-cur.Y.Offset)*k
+if math.abs(tg.X.Offset-nx)<0.4 and math.abs(tg.Y.Offset-ny)<0.4 then
+v.Position=tg
+tg=nil
+if rsc then rsc:Disconnect()rsc=nil end
+return
+end
+v.Position=UDim2.new(tg.X.Scale,nx,tg.Y.Scale,ny)
+end
+
 local function update(H)
 if not B or not G.CanDraggable then return end
 if not F or not C then return end
 
 local J=H.Position-C
-p.Tween(v,0.02,{Position=UDim2.new(
+tg=UDim2.new(
 F.X.Scale,F.X.Offset+J.X,
 F.Y.Scale,F.Y.Offset+J.Y
-)}):Play()
+)
+if not rsc then
+rsc=d.RenderStepped:Connect(stepDrag)
+end
 end
 
 for H,J in pairs(x)do
@@ -6247,19 +6289,53 @@ aq
 
 
 
-local ar=aa.Image(
-"lock",
-"lock",
-0,
-af.Window.Folder,
-"Lock",
-false
-)
+local ar,as,au,av,aw,ax,ay,az,aA,aB,b,d
+local at=ab("Frame",{
+Size=UDim2.new(1,ag.UIPadding*2,1,ag.UIPadding*2),
+BackgroundTransparency=1,
+AnchorPoint=Vector2.new(0.5,0.5),
+Position=UDim2.new(0.5,0,0.5,0),
+ZIndex=9999999,
+})
+
+local function hoverGradient()
+return ab("UIGradient",{
+Name="HoverGradient",
+Color=ColorSequence.new{
+ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),
+ColorSequenceKeypoint.new(0.5,Color3.new(1,1,1)),
+ColorSequenceKeypoint.new(1,Color3.new(1,1,1))
+},
+Transparency=NumberSequence.new{
+NumberSequenceKeypoint.new(0,1),
+NumberSequenceKeypoint.new(0.25,0.9),
+NumberSequenceKeypoint.new(0.5,0.3),
+NumberSequenceKeypoint.new(0.75,0.9),
+NumberSequenceKeypoint.new(1,1)
+},
+})
+end
+local function centerList()
+return ab("UIListLayout",{
+FillDirection="Horizontal",
+VerticalAlignment="Center",
+HorizontalAlignment="Center",
+Padding=UDim.new(0,8)
+})
+end
+
+-- OPT: these 10 instances per element are only built when actually needed (hover / lock / highlight)
+local layersBuilt=false
+local function ensureLayers()
+if layersBuilt then return end
+layersBuilt=true
+
+ar=aa.Image("lock","lock",0,af.Window.Folder,"Lock",false)
 ar.Size=UDim2.new(0,20,0,20)
 ar.ImageLabel.ImageColor3=Color3.new(1,1,1)
 ar.ImageLabel.ImageTransparency=.4
 
-local as=ab("TextLabel",{
+as=ab("TextLabel",{
 Text="Locked",
 TextSize=18,
 FontFace=Font.new(aa.Font,Enum.FontWeight.Medium),
@@ -6269,129 +6345,58 @@ TextColor3=Color3.new(1,1,1),
 TextTransparency=.05,
 })
 
-local at=ab("Frame",{
-Size=UDim2.new(1,ag.UIPadding*2,1,ag.UIPadding*2),
-BackgroundTransparency=1,
-AnchorPoint=Vector2.new(0.5,0.5),
-Position=UDim2.new(0.5,0,0.5,0),
-ZIndex=9999999,
-})
-
-local au,av=ac(ag.UICorner,"Squircle",{
+au,av=ac(ag.UICorner,"Squircle",{
 Size=UDim2.new(1,0,1,0),
 ImageTransparency=.25,
 ImageColor3=Color3.new(0,0,0),
 Visible=false,
 Active=false,
 Parent=at,
-},{
-ab("UIListLayout",{
-FillDirection="Horizontal",
-VerticalAlignment="Center",
-HorizontalAlignment="Center",
-Padding=UDim.new(0,8)
-}),
-ar,as
-},nil,true)
+},{centerList(),ar,as},nil,true)
 
-local aw,ax=ac(ag.UICorner,"Squircle-Outline",{
+aw,ax=ac(ag.UICorner,"Squircle-Outline",{
 Size=UDim2.new(1,0,1,0),
 ImageTransparency=1,
 Active=false,
-ThemeTag={
-ImageColor3="Text",
-},
+ThemeTag={ImageColor3="Text"},
 Parent=at,
-},{
-ab("UIListLayout",{
-FillDirection="Horizontal",
-VerticalAlignment="Center",
-HorizontalAlignment="Center",
-Padding=UDim.new(0,8)
-}),
-},nil,true)
+},{centerList()},nil,true)
 
-local ay,az=ac(ag.UICorner,"Squircle",{
+ay,az=ac(ag.UICorner,"Squircle",{
 Size=UDim2.new(1,0,1,0),
 ImageTransparency=1,
 Active=false,
-ThemeTag={
-ImageColor3="Text",
-},
+ThemeTag={ImageColor3="Text"},
 Parent=at,
-},{
-ab("UIListLayout",{
-FillDirection="Horizontal",
-VerticalAlignment="Center",
-HorizontalAlignment="Center",
-Padding=UDim.new(0,8)
-}),
-},nil,true)
+},{centerList()},nil,true)
 
-
-local aA,aB=ac(ag.UICorner,"Squircle-Outline",{
+aA,aB=ac(ag.UICorner,"Squircle-Outline",{
 Size=UDim2.new(1,0,1,0),
 ImageTransparency=1,
 Active=false,
-ThemeTag={
-ImageColor3="Text",
-},
+ThemeTag={ImageColor3="Text"},
 Parent=at,
-},{
-ab("UIListLayout",{
-FillDirection="Horizontal",
-VerticalAlignment="Center",
-HorizontalAlignment="Center",
-Padding=UDim.new(0,8)
-}),
-ab("UIGradient",{
-Name="HoverGradient",
-Color=ColorSequence.new{
-ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),
-ColorSequenceKeypoint.new(0.5,Color3.new(1,1,1)),
-ColorSequenceKeypoint.new(1,Color3.new(1,1,1))
-},
-Transparency=NumberSequence.new{
-NumberSequenceKeypoint.new(0,1),
-NumberSequenceKeypoint.new(0.25,0.9),
-NumberSequenceKeypoint.new(0.5,0.3),
-NumberSequenceKeypoint.new(0.75,0.9),
-NumberSequenceKeypoint.new(1,1)
-},
-}),
-},nil,true)
+},{centerList(),hoverGradient()},nil,true)
 
-local b,d=ac(ag.UICorner,"Squircle",{
+b,d=ac(ag.UICorner,"Squircle",{
 Size=UDim2.new(1,0,1,0),
 ImageTransparency=1,
 Active=false,
-ThemeTag={
-ImageColor3="Text",
-},
+ThemeTag={ImageColor3="Text"},
 Parent=at,
-},{
-ab("UIGradient",{
-Name="HoverGradient",
-Color=ColorSequence.new{
-ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),
-ColorSequenceKeypoint.new(0.5,Color3.new(1,1,1)),
-ColorSequenceKeypoint.new(1,Color3.new(1,1,1))
-},
-Transparency=NumberSequence.new{
-NumberSequenceKeypoint.new(0,1),
-NumberSequenceKeypoint.new(0.25,0.9),
-NumberSequenceKeypoint.new(0.5,0.3),
-NumberSequenceKeypoint.new(0.75,0.9),
-NumberSequenceKeypoint.new(1,1)
-},
-}),
-ab("UIListLayout",{
-FillDirection="Horizontal",
-VerticalAlignment="Center",
-HorizontalAlignment="Center",
-Padding=UDim.new(0,8)
-}),
-},nil,true)
+},{hoverGradient(),centerList()},nil,true)
+
+ag.UIElements.Locked=au
+
+if ag.__shape then
+local l=ag.__shape
+av:SetType(l)
+az:SetType(l)
+ax:SetType(l.."-Outline")
+d:SetType(l)
+aB:SetType(l.."-Outline")
+end
+end
 
 local f,g=ac(ag.UICorner,"Squircle",{
 Size=UDim2.new(1,0,0,0),
@@ -6423,13 +6428,14 @@ PaddingBottom=UDim.new(0,ag.UIPadding),
 },true,true)
 
 ag.UIElements.Main=f
-ag.UIElements.Locked=au
+ag.UIElements.Locked=nil
 
 local h
 
 if ag.Hover then
 aa.AddSignal(f.MouseEnter,function()
 if al then
+ensureLayers()
 ad(f,.12,{ImageTransparency=ag.Color and.15 or.9}):Play()
 ad(b,.12,{ImageTransparency=.9}):Play()
 ad(aA,.12,{ImageTransparency=.8}):Play()
@@ -6453,8 +6459,10 @@ end
 
 if al then
 ad(f,.12,{ImageTransparency=ag.Color and.05 or.93}):Play()
+if b then
 ad(b,.12,{ImageTransparency=1}):Play()
 ad(aA,.12,{ImageTransparency=1}):Play()
+end
 end
 end)
 end
@@ -6605,6 +6613,7 @@ end
 
 
 function ag.Lock(j,l)
+ensureLayers()
 al=false
 au.Active=true
 au.Visible=true
@@ -6613,11 +6622,14 @@ end
 
 function ag.Unlock(j)
 al=true
+if au then
 au.Active=false
 au.Visible=false
 end
+end
 
 function ag.Highlight(j)
+ensureLayers()
 local l=ab("UIGradient",{
 Color=ColorSequence.new{
 ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),
@@ -6688,12 +6700,15 @@ l=getElementPosition(j.Elements,ag.Index,j.__type)
 end
 
 if l and f and aa.Shapes[l]and aa.Shapes[l.."-Outline"]then
+ag.__shape=l
 g:SetType(l)
+if layersBuilt then
 av:SetType(l)
 az:SetType(l)
 ax:SetType(l.."-Outline")
 d:SetType(l)
 aB:SetType(l.."-Outline")
+end
 end
 end
 end
@@ -12815,7 +12830,7 @@ end
 ak.Expandable=true
 as.Visible=true
 av.Top.Active=not ak.Locked
-av.Content.Visible=true
+av.Content.Visible=ak.Opened
 av.AutomaticSize="None"
 
 UpdateTitleSize()
@@ -12936,9 +12951,19 @@ end
 function ak.Open(aw,ax)
 if ak.Expandable then
 ak.Opened=true
+local wasHidden=not av.Content.Visible
 av.Content.Visible=true
 SetChevronState(true,ax)
+if wasHidden then
+SyncHeight(true)
+task.spawn(function()
+task.wait()
+task.wait()
+if ak.Opened then SyncHeight(ax)end
+end)
+else
 SyncHeight(ax)
+end
 end
 end
 
@@ -12947,6 +12972,13 @@ if ak.Expandable then
 ak.Opened=false
 SetChevronState(false,ax)
 SyncHeight(ax)
+if ax then
+av.Content.Visible=false
+else
+task.delay(0.3,function()
+if not ak.Opened then av.Content.Visible=false end
+end)
+end
 end
 end
 
@@ -14762,13 +14794,18 @@ if aq.Tab and aq.Tab~=aa and aq.Tab.Elements then
 table.insert(aq.Tab.Elements,as)
 end
 
-if af.ModernLayout then
+if af.ModernLayout and not aa.__shapeQueued then
+aa.__shapeQueued=true
+task.delay(0.12,function()
+aa.__shapeQueued=false
 aa:UpdateAllElementShapes(aa)
+end)
 end
 
 if ai then
 ai(as,aa.Elements)
 end
+a.c().BudgetYield()
 return as
 end
 end
@@ -15372,7 +15409,7 @@ if ao and not ao.Locked then
 ak.SelectedTab=an
 
 for ap,aq in next,ak.Tabs do
-if not aq.Locked then
+if not aq.Locked and aq.Selected then
 ae.SetThemeTag(aq.UIElements.Main,{
 ImageTransparency="TabBorderTransparency"
 },0.15)
@@ -15410,24 +15447,19 @@ ImageTransparency="TabIconTransparencyActive"
 end
 ak.Tabs[an].Selected=true
 
-task.spawn(function()
+-- OPT: no AnchorPoint tween (it re-positioned every descendant each frame)
 for ap,aq in next,ak.Containers do
-aq.AnchorPoint=Vector2.new(0,0.05)
-aq.Visible=false
+if ap~=an and aq.Visible then aq.Visible=false end
 end
-ak.Containers[an].Visible=true
-local ap=game:GetService"TweenService"
-
-local aq=TweenInfo.new(
-0.15,
-Enum.EasingStyle.Quart,
-Enum.EasingDirection.Out
-)
-local ar=ap:Create(ak.Containers[an],aq,{
-AnchorPoint=Vector2.new(0,0)
-})
-ar:Play()
-end)
+local ct=ak.Containers[an]
+if #ao.Elements<=40 then
+ct.AnchorPoint=Vector2.new(0,0.04)
+ct.Visible=true
+ae.Tween(ct,0.15,{AnchorPoint=Vector2.new(0,0)},Enum.EasingStyle.Quart,Enum.EasingDirection.Out):Play()
+else
+ct.AnchorPoint=Vector2.new(0,0)
+ct.Visible=true
+end
 
 ak.OnChangeFunc(an)
 return ao
@@ -16277,8 +16309,13 @@ aq.Frame.Results.Frame.Visible=false
 end
 end
 
+local searchToken=0
 ae.AddSignal(an:GetPropertyChangedSignal"Text",function()
-am:Search(an.Text)
+searchToken=searchToken+1
+local t=searchToken
+task.delay(0.18,function()
+if t==searchToken and ar.Parent then am:Search(an.Text)end
+end)
 end)
 
 ae.AddSignal(ap.UIListLayout:GetPropertyChangedSignal"AbsoluteContentSize",function()
@@ -16446,6 +16483,7 @@ Background=au.Background,
 BackgroundVideo=au.BackgroundVideo,
 BackgroundImageTransparency=au.BackgroundImageTransparency or 0,
 ShadowTransparency=au.ShadowTransparency or 0.7,
+MotionBlur=au.MotionBlur~=false,
 User=au.User or{},
 Footer=au.Footer or{},
 Topbar=au.Topbar or{Height=52,ButtonsType="Default"},
@@ -16461,7 +16499,7 @@ ToggleKey=au.ToggleKey,
 ElementsRadius=au.ElementsRadius,
 Radius=au.Radius or 16,
 Transparent=au.Transparent or false,
-HideSearchBar=au.HideSearchBar~=false,
+HideSearchBar=au.HideSearchBar==true,
 ScrollBarEnabled=au.ScrollBarEnabled or false,
 SideBarWidth=au.SideBarWidth or 200,
 Acrylic=au.Acrylic or false,
@@ -17760,6 +17798,27 @@ v.Size=G
 end
 end
 
+local blurFx
+local blurToken=0
+local function pulseBlur()
+if not av.MotionBlur or av.Destroyed then return end
+if not blurFx then
+blurFx=Instance.new"BlurEffect"
+blurFx.Name="WindUIMotionBlur"
+blurFx.Size=0
+blurFx.Parent=aa(game:GetService"Lighting")
+end
+blurToken=blurToken+1
+local t=blurToken
+local up=al(blurFx,0.1,{Size=6},Enum.EasingStyle.Quad,Enum.EasingDirection.Out)
+up.Completed:Once(function()
+if t==blurToken and blurFx then
+al(blurFx,0.3,{Size=0},Enum.EasingStyle.Quad,Enum.EasingDirection.Out):Play()
+end
+end)
+up:Play()
+end
+
 function av.Open(C)
 task.spawn(function()
 if av.OnOpenCallback then
@@ -17771,6 +17830,7 @@ end
 
 task.wait(.06)
 av.Closed=false
+pulseBlur()
 
 al(av.UIElements.Main.Background,0.2,{
 ImageTransparency=av.Transparent and au.WindUI.TransparencyValue or 0,
@@ -17848,6 +17908,7 @@ end)
 end
 
 au.WindUI:ToggleAcrylic(false)
+pulseBlur()
 
 av.UIElements.Main:WaitForChild"Main".Visible=false
 
@@ -17920,6 +17981,7 @@ if av.AcrylicPaint and av.AcrylicPaint.Model then
 av.AcrylicPaint.Model:Destroy()
 end
 av.Destroyed=true
+if blurFx then blurFx:Destroy()blurFx=nil end
 task.wait(0.4)
 au.WindUI.ScreenGui:Destroy()
 au.WindUI.NotificationGui:Destroy()
