@@ -16495,7 +16495,7 @@ MaxSize=au.MaxSize or Vector2.new(850,560),
 
 TopBarButtonIconSize=au.TopBarButtonIconSize,
 
-ToggleKey=au.ToggleKey,
+ToggleKey=au.ToggleKey==nil and Enum.KeyCode.F4 or au.ToggleKey,
 ElementsRadius=au.ElementsRadius,
 Radius=au.Radius or 16,
 Transparent=au.Transparent or false,
@@ -18370,6 +18370,20 @@ task.spawn(function()
 
 av:Open()
 end)
+
+-- Notify the user which key toggles the menu (set ToggleKey=false to disable the key, ToggleKeyNotify=false to skip this)
+if av.ToggleKey and au.ToggleKeyNotify~=false then
+task.delay(1,function()
+if av.Destroyed then return end
+pcall(function()
+au.WindUI:Notify{
+Title="Menu Keybind",
+Content="Press "..av.ToggleKey.Name.." to open or close the menu.",
+Duration=5,
+}
+end)
+end)
+end
 
 function av.EditOpenButton(C,F)
 return av.OpenButtonMain:Edit(F)
